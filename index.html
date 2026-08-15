@@ -1,0 +1,1631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>3D 细胞探索器 · 交互式细胞器博物馆</title>
+<style>
+  :root {
+    --bg: #060b1a;
+    --panel: rgba(16, 24, 46, 0.92);
+    --panel-border: rgba(120, 160, 255, 0.22);
+    --accent: #4fc3f7;
+    --accent2: #7c4dff;
+    --text: #eaf2ff;
+    --muted: #9fb2d4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  #app { position: fixed; inset: 0; }
+  #scene-container { position: absolute; inset: 0; }
+  #scene-container canvas { display: block; }
+
+  /* 顶部标题栏 */
+  header {
+    position: absolute; top: 14px; left: 16px; z-index: 20;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    pointer-events: none;
+  }
+  .title-card {
+    pointer-events: auto;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 16px;
+    padding: 12px 18px;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+  }
+  .title-card h1 {
+    font-size: 20px; letter-spacing: 1px;
+    background: linear-gradient(90deg, #7ee8fa, #4fc3f7, #b388ff);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .title-card p { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  .seg { display: flex; pointer-events: auto; background: var(--panel); border: 1px solid var(--panel-border);
+         border-radius: 999px; padding: 4px; backdrop-filter: blur(12px); box-shadow: 0 8px 30px rgba(0,0,0,0.45); }
+  .seg button {
+    border: none; background: transparent; color: var(--muted);
+    padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 13px; transition: all .25s;
+  }
+  .seg button.active { background: linear-gradient(90deg, #4fc3f7, #7c4dff); color: #fff; box-shadow: 0 4px 16px rgba(124,77,255,.5); }
+
+  .icon-btn {
+    pointer-events: auto; background: var(--panel); border: 1px solid var(--panel-border);
+    color: var(--text); border-radius: 12px; padding: 9px 12px; cursor: pointer; font-size: 13px;
+    backdrop-filter: blur(12px); transition: all .25s; box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+  }
+  .icon-btn:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+
+  /* 左侧细胞器快捷列表 */
+  #organelle-list {
+    position: absolute; left: 16px; top: 50%; transform: translateY(-50%); z-index: 20;
+    display: flex; flex-direction: column; gap: 8px; max-height: 72vh; overflow-y: auto;
+    padding-right: 4px; scrollbar-width: thin; scrollbar-color: rgba(120,160,255,.4) transparent;
+  }
+  #organelle-list::-webkit-scrollbar { width: 5px; }
+  #organelle-list::-webkit-scrollbar-thumb { background: rgba(120,160,255,.4); border-radius: 4px; }
+  .chip {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--panel); border: 1px solid var(--panel-border);
+    color: var(--text); border-radius: 12px; padding: 8px 12px; cursor: pointer;
+    font-size: 13px; white-space: nowrap; backdrop-filter: blur(12px);
+    transition: all .22s; box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+  }
+  .chip:hover { border-color: var(--accent); transform: translateX(3px); }
+  .chip.active { border-color: var(--accent); background: linear-gradient(90deg, rgba(79,195,247,.18), rgba(124,77,255,.18)); }
+  .chip .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 8px currentColor; }
+
+  /* 信息面板 */
+  #info-panel {
+    position: absolute; right: 16px; top: 16px; bottom: 16px; z-index: 30;
+    width: 380px; max-width: calc(100vw - 32px);
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 20px;
+    backdrop-filter: blur(16px); box-shadow: 0 16px 50px rgba(0,0,0,0.55);
+    transform: translateX(calc(100% + 24px)); transition: transform .45s cubic-bezier(.22,1,.36,1);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #info-panel.open { transform: translateX(0); }
+  #info-panel .head {
+    padding: 18px 20px 12px; border-bottom: 1px solid var(--panel-border);
+    display: flex; align-items: flex-start; gap: 12px;
+  }
+  #info-panel .head .emoji {
+    font-size: 40px; line-height: 1; filter: drop-shadow(0 4px 12px rgba(79,195,247,.5));
+  }
+  #info-panel .head .names { flex: 1; }
+  #info-panel .head h2 { font-size: 22px; }
+  #info-panel .head .en { font-size: 12px; color: var(--muted); letter-spacing: .5px; margin-top: 2px; }
+  #close-panel {
+    background: transparent; border: none; color: var(--muted); font-size: 22px;
+    cursor: pointer; line-height: 1; padding: 2px 6px; border-radius: 8px; transition: all .2s;
+  }
+  #close-panel:hover { color: #fff; background: rgba(255,255,255,.08); }
+  #panel-body { padding: 14px 20px 20px; overflow-y: auto; }
+  #panel-body::-webkit-scrollbar { width: 5px; }
+  #panel-body::-webkit-scrollbar-thumb { background: rgba(120,160,255,.4); border-radius: 4px; }
+  #panel-desc { font-size: 13.5px; line-height: 1.75; color: #d6e2f5; }
+  .flow-wrap { margin-top: 16px; }
+  .flow-title {
+    font-size: 13px; font-weight: 600; color: var(--accent); margin-bottom: 8px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .flow-title .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    animation: blink 1.2s infinite; }
+  @keyframes blink { 0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(79,195,247,.6);} 50% { opacity: .4; box-shadow: 0 0 0 5px rgba(79,195,247,0);} }
+  #flow-canvas {
+    width: 100%; border-radius: 14px; display: block;
+    border: 1px solid var(--panel-border); background: #0a1128;
+  }
+  #flow-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+  .facts { margin-top: 16px; }
+  .facts h3 { font-size: 13px; color: var(--accent2); margin-bottom: 8px; }
+  .facts ul { list-style: none; display: grid; gap: 6px; }
+  .facts li {
+    font-size: 12.5px; color: #c8d8f0; background: rgba(255,255,255,.04);
+    border: 1px solid rgba(255,255,255,.06); border-radius: 9px; padding: 7px 10px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .facts li::before { content: "✦"; color: var(--accent); font-size: 10px; }
+
+  /* 底部提示栏 */
+  #hint-bar {
+    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20;
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 999px;
+    padding: 9px 18px; font-size: 12px; color: var(--muted); backdrop-filter: blur(12px);
+    white-space: nowrap; box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+  }
+  #hint-bar b { color: var(--accent); font-weight: 600; }
+
+  /* 鼠标提示 */
+  #tooltip {
+    position: absolute; z-index: 40; pointer-events: none; opacity: 0;
+    background: rgba(10,17,40,.95); border: 1px solid var(--accent); color: #fff;
+    border-radius: 9px; padding: 5px 10px; font-size: 12px; transform: translate(-50%, -130%);
+    transition: opacity .15s; box-shadow: 0 6px 18px rgba(0,0,0,.5);
+  }
+
+  /* 加载与错误 */
+  #loading, #error {
+    position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px; background: var(--bg);
+  }
+  #loading .spinner {
+    width: 48px; height: 48px; border-radius: 50%;
+    border: 4px solid rgba(79,195,247,.2); border-top-color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading p, #error p { color: var(--muted); font-size: 14px; }
+  #error { display: none; }
+  #error .code { color: #ff8a8a; font-size: 12px; max-width: 80vw; text-align: center; line-height: 1.6; }
+
+  /* 细胞器 3D 标签 */
+  .ol-label {
+    color: #fff; font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    background: rgba(12,18,40,.78); border: 1px solid rgba(140,180,255,.35);
+    pointer-events: none; white-space: nowrap; transition: all .25s;
+    transform: translate(-50%, -50%);
+  }
+  .ol-label.hover { background: rgba(79,195,247,.28); border-color: var(--accent); }
+  .ol-label.active { background: linear-gradient(90deg, #4fc3f7, #7c4dff); border-color: transparent; }
+
+  @media (max-width: 720px) {
+    header { top: 10px; left: 10px; gap: 8px; }
+    .title-card { padding: 9px 13px; }
+    .title-card h1 { font-size: 16px; }
+    #organelle-list { left: 8px; gap: 6px; }
+    .chip { padding: 6px 9px; font-size: 12px; }
+    #info-panel { width: 320px; }
+    #hint-bar { font-size: 10.5px; padding: 7px 13px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="scene-container"></div>
+
+  <header>
+    <div class="title-card">
+      <h1>🔬 3D 细胞探索器</h1>
+      <p>旋转 · 缩放 · 平移 · 点击细胞器查看详解</p>
+    </div>
+    <div class="seg" id="cell-type-seg">
+      <button data-type="animal" class="active">🐾 动物细胞</button>
+      <button data-type="plant">🌿 植物细胞</button>
+    </div>
+    <button class="icon-btn" id="reset-view" title="重置视角">⟲ 重置视角</button>
+  </header>
+
+  <nav id="organelle-list"></nav>
+
+  <aside id="info-panel">
+    <div class="head">
+      <div class="emoji" id="panel-emoji">🧬</div>
+      <div class="names">
+        <h2 id="panel-name">细胞核</h2>
+        <div class="en" id="panel-en">Nucleus</div>
+      </div>
+      <button id="close-panel" title="关闭">✕</button>
+    </div>
+    <div id="panel-body">
+      <p id="panel-desc"></p>
+      <div class="flow-wrap">
+        <div class="flow-title"><span class="pulse-dot"></span><span id="flow-title">工作流程动画</span></div>
+        <canvas id="flow-canvas" width="320" height="210"></canvas>
+        <p id="flow-note"></p>
+      </div>
+      <div class="facts">
+        <h3>📌 关键知识点</h3>
+        <ul id="facts-list"></ul>
+      </div>
+    </div>
+  </aside>
+
+  <div id="hint-bar">🖱️ <b>左键拖动</b>旋转 · <b>滚轮</b>缩放 · <b>右键拖动</b>平移 · <b>点击细胞器</b>查看详情</div>
+  <div id="tooltip"></div>
+
+  <div id="loading"><div class="spinner"></div><p>正在构建 3D 细胞模型…</p></div>
+  <div id="error"><p>😢 3D 引擎加载失败</p><div class="code" id="error-code"></div><p>请检查网络连接后刷新页面</p></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script>
+  // 若 3D 引擎（CDN 模块）加载失败，给出友好提示而不是一直转圈
+  window.__cellReady = false;
+  setTimeout(function () {
+    if (!window.__cellReady) {
+      var ld = document.getElementById('loading');
+      var er = document.getElementById('error');
+      if (ld) ld.style.display = 'none';
+      if (er) { er.style.display = 'flex'; document.getElementById('error-code').textContent = '无法从 CDN 加载 Three.js 模块，请检查网络连接后刷新页面。'; }
+    }
+  }, 9000);
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+/* ============================================================
+ * 1. 细胞器数据（中文）
+ * ============================================================ */
+const ORGANELLES = [
+  {
+    id: 'membrane', name: '细胞膜', en: 'Cell Membrane', emoji: '🫧',
+    color: 0x5ac8fa,
+    flowTitle: '物质跨膜运输', flowNote: '细胞膜由磷脂双分子层构成，具有选择透过性：小分子与离子可经通道蛋白进出，大分子则被阻挡，从而维持细胞内外环境的稳定。',
+    desc: '细胞膜是细胞的边界和“门卫”，由磷脂双分子层与镶嵌其中的蛋白质构成。它包裹并保护细胞内容物，同时具有选择透过性，精准控制物质进出，并通过受体蛋白感知外界信号，实现细胞与外界的物质与信息交流。',
+    facts: ['磷脂双分子层结构', '选择透过性', '控制物质进出', '受体蛋白传导信号'],
+    tags: ['animal', 'plant']
+  },
+  {
+    id: 'cellwall', name: '细胞壁', en: 'Cell Wall', emoji: '🧱',
+    color: 0x8bc34a,
+    flowTitle: '支撑与保护', flowNote: '植物细胞内部水分产生膨压，向外推挤刚性的纤维素细胞壁，使细胞保持固定形状；同时细胞壁像城墙一样阻挡病原体入侵。',
+    desc: '细胞壁是植物细胞特有的坚硬外层，主要由纤维素构成。它像一副“外骨骼”，为细胞提供支撑与保护，让植物细胞保持固定形状，并能抵御外界压力、机械损伤与病原微生物的入侵。',
+    facts: ['主要由纤维素构成', '提供支撑与保护', '维持细胞固定形态', '抵御病原入侵'],
+    tags: ['plant']
+  },
+  {
+    id: 'nucleus', name: '细胞核', en: 'Nucleus', emoji: '🧠',
+    color: 0x9c6ede,
+    flowTitle: '转录：DNA → mRNA',
+    flowNote: '遗传信息储存在 DNA 中。需要合成蛋白质时，DNA 双螺旋局部解旋，以一条链为模板转录出信使 RNA（mRNA），mRNA 穿过核孔进入细胞质，指导蛋白质合成。',
+    desc: '细胞核是细胞的“大脑”和遗传信息中心，被双层核膜包裹，内部储存着 DNA——生命活动的“总指挥手册”。核膜上的核孔控制物质进出，核仁负责组装核糖体。',
+    facts: ['储存遗传信息（DNA）', '双层核膜保护', '核孔控制物质交换', '核仁合成核糖体'],
+    tags: ['animal', 'plant']
+  },
+  {
+    id: 'ribosome', name: '核糖体', en: 'Ribosome', emoji: '⚙️',
+    color: 0xffb74d,
+    flowTitle: '翻译：合成蛋白质',
+    flowNote: '核糖体沿 mRNA 滑动，每读取三个碱基（密码子）就对应一种氨基酸。氨基酸被逐个连接成长链，最终折叠成具有特定功能的蛋白质。',
+    desc: '核糖体是“蛋白质加工厂”，由大、小两个亚基组成。它沿着信使 RNA（mRNA）移动，按照遗传密码把氨基酸一个个连接成多肽链。核糖体既可游离在细胞质中，也可附着在粗面内质网上。',
+    facts: ['由大、小亚基组成', '沿 mRNA 合成蛋白质', '游离型与附着型', '无膜结构'],
+    tags: ['animal', 'plant']
+  },
+  {
+    id: 'er', name: '内质网', en: 'Endoplasmic Reticulum', emoji: '🛜',
+    color: 0x4dd0e1,
+    flowTitle: '蛋白质折叠与加工',
+    flowNote: '新合成的多肽链进入内质网腔，在分子伴侣协助下折叠成正确的三维结构，并加上糖链等修饰，随后被装入囊泡运往高尔基体。',
+    desc: '内质网是由膜围成的管网状结构。粗面内质网上布满核糖体，负责蛋白质的合成与折叠；滑面内质网则参与脂质合成、解毒和钙离子储存，是细胞内的“生产与运输网络”。',
+    facts: ['粗面：蛋白质合成与折叠', '滑面：脂质合成与解毒', '钙离子储存', '与核膜相连'],
+    tags: ['animal', 'plant']
+  },
+  {
+    id: 'golgi', name: '高尔基体', en: 'Golgi Apparatus', emoji: '📦',
+    color: 0xf06292,
+    flowTitle: '蛋白质修饰与分拣',
+    flowNote: '来自内质网的囊泡与高尔基体顺面融合，蛋白质在层层囊泡中被进一步修饰（如糖基化），最后在反面膜囊“打包”成囊泡，运往细胞膜或溶酶体等目的地。',
+    desc: '高尔基体是细胞的“邮局和分拣中心”，由一叠扁平的囊泡组成。它对来自内质网的蛋白质进行进一步修饰、包装与分拣，再以囊泡形式运送到细胞内外的正确位置。',
+    facts: ['蛋白质修饰（糖基化）', '分拣与包装', '囊泡运输', '参与溶酶体形成'],
+    tags: ['animal', 'plant']
+  },
+  {
+    id: 'mitochondria', name: '线粒体', en: 'Mitochondrion', emoji: '🔋',
+    color: 0xff7043,
+    flowTitle: '细胞呼吸：合成 ATP',
+    flowNote: '葡萄糖和氧气进入线粒体，在内膜（嵴）上进行有氧呼吸，将有机物中的化学能转化为大量 ATP——细胞可直接使用的“能量货币”，同时释放二氧化碳和水。',
+    desc: '线粒体是细胞的“能量工厂”，通过有氧呼吸把葡萄糖等有机物分解，合成大量 ATP（能量货币）。它拥有自己的 DNA，内膜折叠成嵴，大大增加反应面积，被称为“细胞的发电站”。',
+    facts: ['合成 ATP（能量货币）', '双层膜，内膜折叠成嵴', '拥有独立 DNA', '有氧呼吸场所'],
+    tags: ['animal', 'plant']
+  },
+  {
+    id: 'lysosome', name: '溶酶体', en: 'Lysosome', emoji: '♻️',
+    color: 0xaed581,
+    flowTitle: '胞内消化与回收',
+    flowNote: '溶酶体与包裹着衰老细胞器或病菌的囊泡融合，释放多种水解酶，把大分子分解成小分子，供细胞重新利用或排出体外。',
+    desc: '溶酶体是细胞的“回收站”和“消化车间”，内含多种水解酶，能分解衰老的细胞器、吞噬的异物和病菌。溶酶体膜把强效的酶与细胞质隔开，防止误伤自身。',
+    facts: ['含多种水解酶', '分解衰老细胞器与异物', '维持内环境稳定', '与吞噬体融合'],
+    tags: ['animal']
+  },
+  {
+    id: 'centrosome', name: '中心体', en: 'Centrosome', emoji: '🎯',
+    color: 0xba68c8,
+    flowTitle: '细胞分裂：纺锤体',
+    flowNote: '细胞分裂时，中心体复制并移向两极，发出纺锤丝牵拉染色体。染色体在赤道板排列后被均等拉向两极，确保每个子细胞获得完整的遗传信息。',
+    desc: '中心体是动物细胞的微管组织中心，由两个相互垂直的中心粒构成。在细胞分裂时，它指挥纺锤体的形成，确保染色体被平均分配到两个子细胞中。',
+    facts: ['微管组织中心', '两个垂直的中心粒', '参与纺锤体形成', '动物细胞特有'],
+    tags: ['animal']
+  },
+  {
+    id: 'vacuole', name: '液泡', en: 'Vacuole', emoji: '💧',
+    color: 0x90caf9,
+    flowTitle: '渗透与储存',
+    flowNote: '水分和养分不断进入液泡储存，液泡膨大并向外推挤细胞壁，形成膨压，使植物保持挺拔；液泡还能储存色素、废物与防御物质。',
+    desc: '液泡是细胞内的“储存库”，内含水分和营养物质。成熟的植物细胞通常有一个大液泡，维持细胞膨压、支撑植物体；动物细胞的液泡较小。它还能储存色素、废物和防御物质。',
+    facts: ['储存水分与营养', '维持细胞膨压', '储存色素与废物', '植物细胞的大液泡'],
+    tags: ['animal', 'plant']
+  },
+  {
+    id: 'chloroplast', name: '叶绿体', en: 'Chloroplast', emoji: '🌱',
+    color: 0x66bb6a,
+    flowTitle: '光合作用',
+    flowNote: '叶绿体吸收太阳光能，利用类囊体膜上的色素将二氧化碳和水合成葡萄糖，并释放氧气——这是地球上几乎所有生命能量的最终来源。',
+    desc: '叶绿体是植物进行光合作用的场所。它利用太阳光能，把二氧化碳和水合成葡萄糖并释放氧气，是地球上几乎所有生命能量的最终来源。',
+    facts: ['光合作用场所', '将光能转为化学能', '含叶绿素', '释放氧气'],
+    tags: ['plant']
+  }
+];
+
+const organelleById = {};
+ORGANELLES.forEach(o => { organelleById[o.id] = o; o.materials = []; o.groups = []; o.bobbers = []; });
+
+/* ============================================================
+ * 2. 场景初始化
+ * ============================================================ */
+const container = document.getElementById('scene-container');
+const loadingEl = document.getElementById('loading');
+const errorEl = document.getElementById('error');
+const errorCode = document.getElementById('error-code');
+const tooltip = document.getElementById('tooltip');
+
+let scene, camera, renderer, labelRenderer, controls;
+let cellGroup, membraneGroup;
+let raycaster, pointer, pointerDownPos;
+let hoveredId = null, selectedId = null;
+let currentCellType = 'animal';
+let pickMeshes = [];
+let bursts = [];
+let clock = new THREE.Clock();
+let time = 0;
+const _oneVec = new THREE.Vector3(1, 1, 1);
+
+try {
+  init();
+  buildScene();
+  hideLoading();
+  // 延后到首帧执行，确保下方所有 const（fctx / drawers 等）已完成初始化
+  requestAnimationFrame(animate);
+} catch (err) {
+  console.error(err);
+  showError(err);
+}
+
+function hideLoading() { loadingEl.style.display = 'none'; }
+function showError(err) {
+  loadingEl.style.display = 'none';
+  errorEl.style.display = 'flex';
+  errorCode.textContent = (err && err.message ? err.message : String(err));
+}
+
+function init() {
+  scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x060b1a, 0.012);
+
+  camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.1, 200);
+  camera.position.set(4, 4, 30);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  container.appendChild(renderer.domElement);
+
+  labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(container.clientWidth, container.clientHeight);
+  const labelEl = labelRenderer.domElement;
+  labelEl.style.position = 'absolute';
+  labelEl.style.top = '0';
+  labelEl.style.pointerEvents = 'none';
+  container.appendChild(labelEl);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 12;
+  controls.maxDistance = 70;
+  controls.target.set(0, 0, 0);
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = 0.35;
+  controls.maxPolarAngle = Math.PI * 0.92;
+
+  raycaster = new THREE.Raycaster();
+  pointer = new THREE.Vector2();
+  pointerDownPos = new THREE.Vector2();
+
+  // 光照
+  scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x0a0e1a, 0.9));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  key.position.set(14, 18, 16);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 80;
+  key.shadow.camera.left = -25;
+  key.shadow.camera.right = 25;
+  key.shadow.camera.top = 25;
+  key.shadow.camera.bottom = -25;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x7c4dff, 0.8);
+  rim.position.set(-16, -8, -14);
+  scene.add(rim);
+  const fill = new THREE.PointLight(0x4fc3f7, 0.6, 60);
+  fill.position.set(0, 6, 10);
+  scene.add(fill);
+
+  // 背景星空粒子
+  const starsGeo = new THREE.BufferGeometry();
+  const starCount = 600;
+  const starPos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    const r = 45 + Math.random() * 80;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    starPos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+    starPos[i * 3 + 1] = r * Math.sin(ph) * Math.sin(th);
+    starPos[i * 3 + 2] = r * Math.cos(ph);
+  }
+  starsGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const stars = new THREE.Points(starsGeo, new THREE.PointsMaterial({ color: 0x6f86c8, size: 0.25, transparent: true, opacity: 0.7 }));
+  scene.add(stars);
+
+  window.addEventListener('resize', onResize);
+}
+
+function onResize() {
+  const w = container.clientWidth, h = container.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  labelRenderer.setSize(w, h);
+}
+
+/* ============================================================
+ * 3. 材质与几何工具
+ * ============================================================ */
+function stdMat(color, opts = {}) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: opts.roughness ?? 0.55,
+    metalness: opts.metalness ?? 0.08,
+    emissive: opts.emissive ?? 0x000000,
+    emissiveIntensity: 0,
+    transparent: opts.transparent ?? false,
+    opacity: opts.opacity ?? 1
+  });
+}
+
+function addGroup(id, name, position) {
+  const g = new THREE.Group();
+  g.userData.id = id;
+  g.position.copy(position);
+  g.name = name;
+  cellGroup.add(g);
+  return g;
+}
+
+function register(id, group) {
+  group.traverse(o => {
+    if (o.isMesh) {
+      o.userData.id = id;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      pickMeshes.push(o);
+      if (o.material) {
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach(m => { if (!organelleById[id].materials.includes(m)) organelleById[id].materials.push(m); });
+      }
+    }
+  });
+  organelleById[id].groups.push(group);
+  organelleById[id].bobbers.push({ group, baseY: group.position.y, phase: Math.random() * Math.PI * 2 });
+}
+
+function makeLabel(text) {
+  const el = document.createElement('div');
+  el.className = 'ol-label';
+  el.textContent = text;
+  return new CSS2DObject(el);
+}
+
+/* ============================================================
+ * 4. 构建细胞器几何体
+ * ============================================================ */
+function buildScene() {
+  cellGroup = new THREE.Group();
+  scene.add(cellGroup);
+
+  buildMembrane();
+  buildCytoplasmParticles();
+
+  buildNucleus();
+  buildRibosomes();
+  buildER();
+  buildGolgi();
+  buildMitochondria();
+  buildLysosomes();
+  buildCentrosome();
+  buildVacuoles();
+  buildChloroplasts();
+  buildCellWall();
+}
+
+function buildMembrane() {
+  membraneGroup = new THREE.Group();
+  cellGroup.add(membraneGroup);
+
+  const radius = 9;
+  // 半透明磷脂双分子层
+  const outer = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 64, 48),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x7fb8ff, roughness: 0.22, metalness: 0,
+      transparent: true, opacity: 0.12, clearcoat: 0.6, clearcoatRoughness: 0.4
+    })
+  );
+  outer.name = '细胞膜';
+  outer.userData.id = 'membrane';
+  outer.castShadow = false;
+  pickMeshes.push(outer);
+  membraneGroup.add(outer);
+
+  // 内层微光
+  const inner = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 0.985, 48, 32),
+    new THREE.MeshBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0.035, side: THREE.BackSide })
+  );
+  membraneGroup.add(inner);
+
+  // 膜表面“磷脂头部”颗粒
+  const headCount = 700;
+  const headPos = new Float32Array(headCount * 3);
+  for (let i = 0; i < headCount; i++) {
+    const u = Math.random(), v = Math.random();
+    const th = 2 * Math.PI * u;
+    const ph = Math.acos(2 * v - 1);
+    const x = radius * Math.sin(ph) * Math.cos(th);
+    const y = radius * Math.sin(ph) * Math.sin(th);
+    const z = radius * Math.cos(ph);
+    headPos[i * 3] = x; headPos[i * 3 + 1] = y; headPos[i * 3 + 2] = z;
+  }
+  const headGeo = new THREE.BufferGeometry();
+  headGeo.setAttribute('position', new THREE.BufferAttribute(headPos, 3));
+  const heads = new THREE.Points(headGeo, new THREE.PointsMaterial({ color: 0xbfe0ff, size: 0.16, transparent: true, opacity: 0.55 }));
+  membraneGroup.add(heads);
+
+  // 标签
+  const lab = makeLabel('细胞膜');
+  lab.position.set(radius * 0.85, radius * 0.55, 0);
+  lab.userData.labelFor = 'membrane';
+  membraneGroup.add(lab);
+}
+
+function buildCytoplasmParticles() {
+  const count = 260;
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const r = Math.random() * 7.5;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    pos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+    pos[i * 3 + 1] = r * Math.sin(ph) * Math.sin(th);
+    pos[i * 3 + 2] = r * Math.cos(ph);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color: 0x9fd8ff, size: 0.07, transparent: true, opacity: 0.45, depthWrite: false });
+  const points = new THREE.Points(geo, mat);
+  points.name = '细胞质颗粒';
+  cellGroup.add(points);
+}
+
+function buildNucleus() {
+  const g = addGroup('nucleus', '细胞核', new THREE.Vector3(0, 0, 0));
+  const R = 2.4;
+
+  // 核质
+  const body = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 32), stdMat(0x7e57c2, { roughness: 0.4 }));
+  g.add(body);
+
+  // 核膜（微透明外层）
+  const envelope = new THREE.Mesh(new THREE.SphereGeometry(R * 1.06, 48, 32),
+    new THREE.MeshPhysicalMaterial({ color: 0xb39ddb, transparent: true, opacity: 0.18, roughness: 0.3 }));
+  g.add(envelope);
+
+  // 核仁
+  const nucleolus = new THREE.Mesh(new THREE.SphereGeometry(R * 0.42, 32, 20), stdMat(0x3f2d6b, { roughness: 0.35, emissive: 0x1a1030 }));
+  nucleolus.position.set(R * 0.35, R * 0.25, R * 0.25);
+  g.add(nucleolus);
+
+  // 核孔
+  const poreGeo = new THREE.TorusGeometry(0.16, 0.05, 8, 16);
+  for (let i = 0; i < 16; i++) {
+    const pore = new THREE.Mesh(poreGeo, stdMat(0x301f57, { roughness: 0.5 }));
+    const th = (i / 16) * Math.PI * 2;
+    const ph = Math.asin(Math.sin(i * 1.7)) * 0.8;
+    pore.position.set(R * 1.05 * Math.cos(th) * Math.cos(ph), R * 1.05 * Math.sin(ph), R * 1.05 * Math.sin(th) * Math.cos(ph));
+    pore.lookAt(pore.position.clone().multiplyScalar(1.5));
+    g.add(pore);
+  }
+
+  const lab = makeLabel('细胞核');
+  lab.position.set(0, R + 0.7, 0);
+  g.add(lab);
+
+  register('nucleus', g);
+  organelleById.nucleus.nucleusGroup = g;
+}
+
+function buildRibosomes() {
+  const positions = [];
+  for (let i = 0; i < 20; i++) {
+    const r = 4 + Math.random() * 3.4;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    const p = new THREE.Vector3(
+      r * Math.sin(ph) * Math.cos(th),
+      r * Math.sin(ph) * Math.sin(th),
+      r * Math.cos(ph)
+    );
+    // 避开细胞核
+    if (p.length() < 3.2) continue;
+    positions.push(p);
+  }
+  const geo = new THREE.SphereGeometry(0.16, 12, 10);
+  const matLarge = stdMat(0xffb74d, { roughness: 0.4 });
+  const matSmall = stdMat(0xff8a65, { roughness: 0.4 });
+  const labelSpots = [];
+  positions.forEach((p, i) => {
+    const g = addGroup('ribosome', '核糖体', p);
+    const large = new THREE.Mesh(geo, matLarge);
+    const small = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), matSmall);
+    small.position.set(0.16, 0.12, 0);
+    g.add(large);
+    g.add(small);
+    register('ribosome', g);
+    if (i < 6) labelSpots.push(p);
+  });
+  // 少量标签
+  labelSpots.slice(0, 4).forEach(p => {
+    const gg = new THREE.Group();
+    gg.position.copy(p);
+    const lab = makeLabel('核糖体');
+    lab.position.set(0, 0.5, 0);
+    gg.add(lab);
+    cellGroup.add(gg);
+  });
+}
+
+function buildER() {
+  const g = addGroup('er', '内质网', new THREE.Vector3(3.6, 0.8, 0.4));
+  const mat = stdMat(0x4dd0e1, { roughness: 0.35, emissive: 0x0a3a42 });
+
+  // 若干层扁平内质网囊泡
+  const layers = [
+    { r: 2.2, y: 0.0, a: 0.3 },
+    { r: 2.55, y: 0.45, a: -0.15 },
+    { r: 2.0, y: -0.45, a: 0.5 },
+    { r: 2.7, y: -0.25, a: -0.4 }
+  ];
+  layers.forEach(l => {
+    const sheet = new THREE.Mesh(new THREE.TorusGeometry(l.r, 0.16, 12, 48, Math.PI * 1.5), mat);
+    sheet.scale.set(1, 0.14, 1);
+    sheet.position.y = l.y;
+    sheet.rotation.y = l.a;
+    g.add(sheet);
+    // 表面核糖体小点
+    for (let i = 0; i < 14; i++) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), stdMat(0xffb74d));
+      const ang = (i / 14) * Math.PI * 1.5 + l.a;
+      dot.position.set(Math.cos(ang) * l.r, l.y + 0.05, Math.sin(ang) * l.r * 0.5);
+      g.add(dot);
+    }
+  });
+
+  const lab = makeLabel('内质网');
+  lab.position.set(0, 1.4, 0);
+  g.add(lab);
+  register('er', g);
+}
+
+function buildGolgi() {
+  const g = addGroup('golgi', '高尔基体', new THREE.Vector3(-3.8, -1.4, 2.2));
+  const mat = stdMat(0xf06292, { roughness: 0.4, emissive: 0x3a0a1c });
+
+  // 一叠弯曲的扁平囊泡，从顺面到反面逐渐变大
+  for (let i = 0; i < 5; i++) {
+    const disc = new THREE.Mesh(new THREE.SphereGeometry(1.5 - i * 0.14, 32, 20), mat);
+    disc.scale.set(1, 0.22, 0.85);
+    disc.position.set(i * 0.22, i * 0.12, i * 0.1);
+    disc.rotation.z = i * 0.06;
+    g.add(disc);
+  }
+  // 边缘小囊泡
+  for (let i = 0; i < 10; i++) {
+    const ves = new THREE.Mesh(new THREE.SphereGeometry(0.11 + Math.random() * 0.05, 12, 10), stdMat(0xff8fab, { roughness: 0.4 }));
+    const side = i % 2 === 0 ? 1 : -1;
+    ves.position.set(side * (1.7 + Math.random() * 0.5), (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.0);
+    g.add(ves);
+  }
+
+  const lab = makeLabel('高尔基体');
+  lab.position.set(1.4, 1.3, 0);
+  g.add(lab);
+  register('golgi', g);
+}
+
+function buildMitochondria() {
+  const spots = [
+    new THREE.Vector3(4.8, 2.6, 1.0),
+    new THREE.Vector3(-4.2, 3.1, -1.2),
+    new THREE.Vector3(3.6, -3.0, 2.6)
+  ];
+  spots.forEach((p, idx) => {
+    const g = addGroup('mitochondria', '线粒体', p);
+    const mat = stdMat(0xff7043, { roughness: 0.4, emissive: 0x3a1408 });
+    const capsule = new THREE.Mesh(new THREE.CapsuleGeometry(0.7, 1.5, 6, 20), mat);
+    g.add(capsule);
+    // 内膜嵴（内部折叠）
+    for (let i = 0; i < 3; i++) {
+      const crista = new THREE.Mesh(new THREE.SphereGeometry(0.55 - i * 0.1, 16, 12), stdMat(0xbf4a2b, { roughness: 0.5 }));
+      crista.scale.set(0.28, 1, 1);
+      crista.position.x = -0.3 + i * 0.35;
+      crista.rotation.z = Math.PI / 2;
+      g.add(crista);
+    }
+    g.rotation.y = idx * 1.3;
+    if (idx === 0) {
+      const lab = makeLabel('线粒体');
+      lab.position.set(0, 1.6, 0);
+      g.add(lab);
+    }
+    register('mitochondria', g);
+  });
+}
+
+function buildLysosomes() {
+  const spots = [new THREE.Vector3(-5.0, -2.4, 1.6), new THREE.Vector3(5.2, -1.0, -2.0)];
+  spots.forEach((p, i) => {
+    const g = addGroup('lysosome', '溶酶体', p);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 24, 18), stdMat(0xaed581, { roughness: 0.35, emissive: 0x1c2c0a }));
+    g.add(body);
+    // 内部酶颗粒
+    for (let j = 0; j < 6; j++) {
+      const enz = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), stdMat(0x689f38));
+      const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1), rr = 0.35;
+      enz.position.set(rr * Math.sin(ph) * Math.cos(th), rr * Math.sin(ph) * Math.sin(th), rr * Math.cos(ph));
+      g.add(enz);
+    }
+    if (i === 0) {
+      const lab = makeLabel('溶酶体');
+      lab.position.set(0, 1.2, 0);
+      g.add(lab);
+    }
+    register('lysosome', g);
+  });
+}
+
+function buildCentrosome() {
+  const g = addGroup('centrosome', '中心体', new THREE.Vector3(2.2, 2.4, 3.0));
+  const mat = stdMat(0xba68c8, { roughness: 0.4, emissive: 0x2a0a38 });
+  const cylGeo = new THREE.CylinderGeometry(0.16, 0.16, 1.0, 12);
+  const c1 = new THREE.Mesh(cylGeo, mat);
+  const c2 = new THREE.Mesh(cylGeo, mat);
+  c2.rotation.z = Math.PI / 2;
+  c2.position.x = 0.5;
+  g.add(c1);
+  g.add(c2);
+  // 微管放射
+  for (let i = 0; i < 14; i++) {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 6), stdMat(0xd1a3e0, { roughness: 0.5 }));
+    const th = (i / 14) * Math.PI * 2;
+    tube.position.set(Math.cos(th) * 0.8, Math.sin(th) * 0.8, 0);
+    tube.rotation.z = -th;
+    g.add(tube);
+  }
+  const lab = makeLabel('中心体');
+  lab.position.set(0, 1.5, 0);
+  g.add(lab);
+  register('centrosome', g);
+}
+
+function buildVacuoles() {
+  // 植物细胞大液泡
+  const big = addGroup('vacuole', '大液泡', new THREE.Vector3(3.2, -1.6, 0.4));
+  big.userData.isBigVacuole = true;
+  const b = new THREE.Mesh(new THREE.SphereGeometry(3.1, 48, 32),
+    new THREE.MeshPhysicalMaterial({ color: 0x90caf9, transparent: true, opacity: 0.28, roughness: 0.15, metalness: 0 }));
+  big.add(b);
+  const labBig = makeLabel('大液泡');
+  labBig.position.set(0, 3.8, 0);
+  big.add(labBig);
+  register('vacuole', big);
+
+  // 动物细胞小液泡
+  const smallSpots = [new THREE.Vector3(-3.2, 3.6, 1.0), new THREE.Vector3(4.0, 2.0, -2.4), new THREE.Vector3(-2.6, -3.4, -1.6)];
+  smallSpots.forEach((p, i) => {
+    const g = addGroup('vacuole', '小液泡', p);
+    g.userData.isBigVacuole = false;
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 18),
+      new THREE.MeshPhysicalMaterial({ color: 0x90caf9, transparent: true, opacity: 0.4, roughness: 0.15 }));
+    g.add(s);
+    if (i === 0) {
+      const lab = makeLabel('液泡');
+      lab.position.set(0, 1.0, 0);
+      g.add(lab);
+    }
+    register('vacuole', g);
+  });
+}
+
+function buildChloroplasts() {
+  const spots = [new THREE.Vector3(-4.6, 2.2, 2.4), new THREE.Vector3(4.4, -2.2, -2.2)];
+  spots.forEach((p, idx) => {
+    const g = addGroup('chloroplast', '叶绿体', p);
+    const mat = stdMat(0x66bb6a, { roughness: 0.4, emissive: 0x0c2c0c });
+    const capsule = new THREE.Mesh(new THREE.CapsuleGeometry(0.85, 1.6, 6, 20), mat);
+    g.add(capsule);
+    // 类囊体堆（基粒）
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 3; j++) {
+        const thyl = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), stdMat(0x2e7d32, { roughness: 0.5 }));
+        thyl.scale.set(0.2, 1, 1);
+        thyl.position.set(-0.6 + i * 0.4, (j - 1) * 0.14, (i % 2 ? 0.15 : -0.15));
+        thyl.rotation.z = Math.PI / 2;
+        g.add(thyl);
+      }
+    }
+    g.rotation.y = idx * 0.9;
+    if (idx === 0) {
+      const lab = makeLabel('叶绿体');
+      lab.position.set(0, 1.8, 0);
+      g.add(lab);
+    }
+    register('chloroplast', g);
+  });
+}
+
+function buildCellWall() {
+  const g = addGroup('cellwall', '细胞壁', new THREE.Vector3(0, 0, 0));
+  const wall = new THREE.Mesh(new THREE.SphereGeometry(9.5, 64, 48),
+    new THREE.MeshPhysicalMaterial({ color: 0x8bc34a, transparent: true, opacity: 0.06, roughness: 0.5, side: THREE.DoubleSide }));
+  wall.name = '细胞壁';
+  wall.userData.id = 'cellwall';
+  g.add(wall);
+  // 纤维素纤维环
+  const fiberGeo = new THREE.TorusGeometry(9.5, 0.05, 6, 120);
+  for (let i = 0; i < 3; i++) {
+    const fiber = new THREE.Mesh(fiberGeo, new THREE.MeshBasicMaterial({ color: 0x8bc34a, transparent: true, opacity: 0.25 }));
+    fiber.rotation.set(Math.PI / 2 + i * 0.6, i * 0.7, 0);
+    g.add(fiber);
+  }
+  const lab = makeLabel('细胞壁');
+  lab.position.set(0, 10.2, 0);
+  g.add(lab);
+  register('cellwall', g);
+}
+
+/* ============================================================
+ * 5. 细胞类型切换（动物 / 植物）
+ * ============================================================ */
+function applyCellType(type) {
+  currentCellType = type;
+  ORGANELLES.forEach(o => {
+    const visible = o.tags.includes(type);
+    o.groups.forEach(g => { g.visible = visible; });
+  });
+  // 液泡特例：植物→大液泡；动物→若干小液泡
+  organelleById.vacuole.groups.forEach(g => {
+    const big = !!g.userData.isBigVacuole;
+    g.visible = big ? (type === 'plant') : (type === 'animal');
+  });
+  // 细胞核位置调整：植物细胞被大液泡挤到一侧
+  const nucleus = organelleById.nucleus;
+  if (nucleus.nucleusGroup) {
+    const target = type === 'plant' ? new THREE.Vector3(-2.4, 0.9, 0) : new THREE.Vector3(0, 0, 0);
+    nucleus.nucleusGroup.position.copy(target);
+    nucleus.bobbers.forEach(b => { b.baseY = target.y; });
+  }
+  // 同步左侧列表与选中状态
+  buildUI();
+  if (selectedId && !organelleById[selectedId].tags.includes(type)) {
+    closePanel();
+  }
+}
+
+/* ============================================================
+ * 6. UI 构建
+ * ============================================================ */
+const listEl = document.getElementById('organelle-list');
+const infoPanel = document.getElementById('info-panel');
+const closeBtn = document.getElementById('close-panel');
+const segEl = document.getElementById('cell-type-seg');
+const resetBtn = document.getElementById('reset-view');
+
+function buildUI() {
+  listEl.innerHTML = '';
+  ORGANELLES.forEach(o => {
+    if (!o.tags.includes(currentCellType)) return;
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (o.id === selectedId ? ' active' : '');
+    chip.innerHTML = `<span class="dot" style="background:#${o.color.toString(16).padStart(6, '0')}; color:#${o.color.toString(16).padStart(6, '0')}"></span>${o.name}`;
+    chip.addEventListener('click', () => selectOrganelle(o.id, null, true));
+    listEl.appendChild(chip);
+  });
+}
+
+function hexStr(c) { return '#' + c.toString(16).padStart(6, '0'); }
+
+segEl.querySelectorAll('button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    segEl.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    applyCellType(btn.dataset.type);
+  });
+});
+
+resetBtn.addEventListener('click', () => {
+  camera.position.set(4, 4, 30);
+  controls.target.set(0, 0, 0);
+  controls.update();
+});
+
+closeBtn.addEventListener('click', closePanel);
+
+/* ============================================================
+ * 7. 选择 / 高亮 / 音效 / 粒子
+ * ============================================================ */
+function selectOrganelle(id, worldPos, fromChip) {
+  const o = organelleById[id];
+  if (!o) return;
+  selectedId = id;
+  playClick(ORGANELLES.findIndex(x => x.id === id));
+  setLabelStates();
+  const burstPos = worldPos || (o.groups[0] ? o.groups[0].position.clone() : new THREE.Vector3(0, 0, 0));
+  spawnBurst(burstPos, o.color);
+  pulseOrganelle(id);
+  openPanel(id);
+  buildUI();
+  if (fromChip) focusOrganelle(id);
+}
+
+function closePanel() {
+  selectedId = null;
+  infoPanel.classList.remove('open');
+  setLabelStates();
+  buildUI();
+}
+
+function openPanel(id) {
+  const o = organelleById[id];
+  document.getElementById('panel-emoji').textContent = o.emoji;
+  document.getElementById('panel-name').textContent = o.name;
+  document.getElementById('panel-en').textContent = o.en;
+  document.getElementById('panel-desc').textContent = o.desc;
+  document.getElementById('flow-title').textContent = o.flowTitle;
+  document.getElementById('flow-note').textContent = o.flowNote;
+  document.getElementById('facts-list').innerHTML = o.facts.map(f => `<li>${f}</li>`).join('');
+  infoPanel.classList.add('open');
+}
+
+function focusOrganelle(id) {
+  const g = organelleById[id].groups[0];
+  if (!g) return;
+  const pos = new THREE.Vector3();
+  g.getWorldPosition(pos);
+  // 平滑移动相机对准该细胞器
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  const dist = 9;
+  const targetCam = pos.clone().add(dir.multiplyScalar(dist));
+  controls.target.copy(pos);
+  camera.position.copy(targetCam);
+  controls.update();
+}
+
+function setLabelStates() {
+  ORGANELLES.forEach(o => {
+    o.groups.forEach(g => {
+      g.traverse(node => {
+        if (node.isCSS2DObject && node.element) {
+          node.element.classList.toggle('hover', o.id === hoveredId);
+          node.element.classList.toggle('active', o.id === selectedId);
+        }
+      });
+    });
+  });
+}
+
+function pulseOrganelle(id) {
+  const o = organelleById[id];
+  o.groups.forEach(g => { g.userData.pulseT = 0.4; });
+}
+
+/* ----- 音效（Web Audio，无需外部文件） ----- */
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+function playClick(index) {
+  ensureAudio();
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const scale = [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77, 1046.5, 1174.66, 1318.51, 1567.98];
+  const f = scale[index % scale.length];
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(f, now);
+  osc.frequency.exponentialRampToValueAtTime(f * 1.6, now + 0.1);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.5, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.4);
+
+  // 叠加一个轻柔的高八度泛音
+  const osc2 = audioCtx.createOscillator();
+  const gain2 = audioCtx.createGain();
+  osc2.type = 'triangle';
+  osc2.frequency.value = f * 2;
+  gain2.gain.setValueAtTime(0.0001, now);
+  gain2.gain.exponentialRampToValueAtTime(0.15, now + 0.01);
+  gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+  osc2.connect(gain2).connect(audioCtx.destination);
+  osc2.start(now);
+  osc2.stop(now + 0.28);
+}
+
+/* ----- 点击粒子爆发 ----- */
+function spawnBurst(worldPos, color) {
+  const N = 42;
+  const positions = new Float32Array(N * 3);
+  const vel = new Float32Array(N * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    color, size: 0.22, transparent: true, opacity: 1,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const points = new THREE.Points(geo, mat);
+  points.position.copy(worldPos);
+  scene.add(points);
+  for (let i = 0; i < N; i++) {
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    const sp = 2 + Math.random() * 4;
+    vel[i * 3] = Math.sin(ph) * Math.cos(th) * sp;
+    vel[i * 3 + 1] = Math.sin(ph) * Math.sin(th) * sp;
+    vel[i * 3 + 2] = Math.cos(ph) * sp;
+  }
+  bursts.push({ points, vel, life: 1.0, mat });
+}
+
+function updateBursts(dt) {
+  for (let i = bursts.length - 1; i >= 0; i--) {
+    const b = bursts[i];
+    b.life -= dt * 1.8;
+    const pos = b.points.geometry.attributes.position;
+    for (let j = 0; j < pos.count; j++) {
+      pos.array[j * 3] += b.vel[j * 3] * dt;
+      pos.array[j * 3 + 1] += b.vel[j * 3 + 1] * dt;
+      pos.array[j * 3 + 2] += b.vel[j * 3 + 2] * dt;
+    }
+    pos.needsUpdate = true;
+    b.mat.opacity = Math.max(0, b.life);
+    if (b.life <= 0) {
+      scene.remove(b.points);
+      b.points.geometry.dispose();
+      b.mat.dispose();
+      bursts.splice(i, 1);
+    }
+  }
+}
+
+/* ============================================================
+ * 8. 拾取（点击 / 悬停）
+ * ============================================================ */
+const downPos = new THREE.Vector2();
+let downTime = 0;
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  downPos.set(e.clientX, e.clientY);
+  downTime = performance.now();
+  controls.autoRotate = false;
+});
+
+renderer.domElement.addEventListener('pointerup', e => {
+  const dx = e.clientX - downPos.x, dy = e.clientY - downPos.y;
+  if (dx * dx + dy * dy < 36) { // 视为点击
+    const hit = pickAt(e);
+    if (hit) {
+      selectOrganelle(hit.object.userData.id, hit.point, false);
+    } else {
+      closePanel();
+    }
+  }
+});
+
+renderer.domElement.addEventListener('pointermove', e => {
+  updatePointer(e);
+  const hit = pickAt(e);
+  const newId = hit ? hit.object.userData.id : null;
+  if (newId !== hoveredId) {
+    hoveredId = newId;
+    applyHover(newId);
+    setLabelStates();
+  }
+  // 光标与提示
+  if (hit) {
+    renderer.domElement.style.cursor = 'pointer';
+    tooltip.style.opacity = '1';
+    tooltip.textContent = organelleById[hit.object.userData.id].name;
+    tooltip.style.left = e.clientX + 'px';
+    tooltip.style.top = e.clientY + 'px';
+  } else {
+    renderer.domElement.style.cursor = 'grab';
+    tooltip.style.opacity = '0';
+  }
+});
+
+function updatePointer(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function pickAt(e) {
+  updatePointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(pickMeshes, false);
+  if (hits.length === 0) return null;
+  // 半透明的细胞膜/细胞壁会先被射线命中，优先返回其内部真正的细胞器
+  const inner = hits.find(h => h.object.userData.id !== 'membrane' && h.object.userData.id !== 'cellwall');
+  return inner || hits[0];
+}
+
+function applyHover(id) {
+  ORGANELLES.forEach(o => {
+    const on = o.id === id;
+    o.materials.forEach(m => {
+      if (m.emissive) {
+        m.emissiveIntensity = on ? 0.55 : 0;
+        if (on) m.emissive.setHex(o.color);
+      }
+    });
+  });
+}
+
+/* ============================================================
+ * 9. 工作流程 2D 动画
+ * ============================================================ */
+const flowCanvas = document.getElementById('flow-canvas');
+const fctx = flowCanvas.getContext('2d');
+
+/* ---------- 通用绘制工具 ---------- */
+function drawArrow(x1, y1, x2, y2, color, w = 2, head = 6) {
+  fctx.strokeStyle = color; fctx.fillStyle = color; fctx.lineWidth = w; fctx.lineCap = 'round';
+  fctx.beginPath(); fctx.moveTo(x1, y1); fctx.lineTo(x2, y2); fctx.stroke();
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  fctx.beginPath();
+  fctx.moveTo(x2, y2);
+  fctx.lineTo(x2 - head * Math.cos(a - 0.42), y2 - head * Math.sin(a - 0.42));
+  fctx.lineTo(x2 - head * Math.cos(a + 0.42), y2 - head * Math.sin(a + 0.42));
+  fctx.closePath(); fctx.fill();
+}
+function circle(x, y, r, fill, stroke, sw = 1.5) {
+  fctx.beginPath(); fctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) { fctx.fillStyle = fill; fctx.fill(); }
+  if (stroke) { fctx.strokeStyle = stroke; fctx.lineWidth = sw; fctx.stroke(); }
+}
+function capsule(x, y, w, h, r, fill, stroke) {
+  fctx.beginPath();
+  fctx.moveTo(x - w / 2 + r, y - h / 2);
+  fctx.arcTo(x + w / 2, y - h / 2, x + w / 2, y + h / 2, r);
+  fctx.arcTo(x + w / 2, y + h / 2, x - w / 2, y + h / 2, r);
+  fctx.arcTo(x - w / 2, y + h / 2, x - w / 2, y - h / 2, r);
+  fctx.arcTo(x - w / 2, y - h / 2, x + w / 2, y - h / 2, r);
+  fctx.closePath();
+  if (fill) { fctx.fillStyle = fill; fctx.fill(); }
+  if (stroke) { fctx.strokeStyle = stroke; fctx.lineWidth = 1.5; fctx.stroke(); }
+}
+function text(s, x, y, color = '#fff', size = 11, align = 'center', weight = 400) {
+  fctx.fillStyle = color; fctx.font = `${weight} ${size}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  fctx.textAlign = align; fctx.textBaseline = 'middle'; fctx.fillText(s, x, y);
+}
+function wavyLine(x0, y, x1, amp, freq, color, w = 2, phase = 0) {
+  fctx.strokeStyle = color; fctx.lineWidth = w; fctx.lineCap = 'round'; fctx.beginPath();
+  for (let x = x0; x <= x1; x += 2) {
+    const yy = y + Math.sin((x - x0) * freq + phase) * amp;
+    x === x0 ? fctx.moveTo(x, yy) : fctx.lineTo(x, yy);
+  }
+  fctx.stroke();
+}
+
+/* ---------- 各细胞器动画 ---------- */
+const drawers = {
+  membrane(t) {
+    const W = 320, H = 210;
+    const p = (t % 6) / 6;
+    // 双层：两排磷脂头
+    for (let i = 0; i < 14; i++) {
+      const x = 30 + i * 20;
+      const wob = Math.sin(i * 0.8) * 2;
+      circle(x, 78 + wob, 6, '#7ee8fa');
+      circle(x, 132 - wob, 6, '#4fc3f7');
+      fctx.strokeStyle = '#3a6b8a'; fctx.lineWidth = 2;
+      fctx.beginPath(); fctx.moveTo(x - 2, 84 + wob); fctx.lineTo(x - 2, 126 - wob); fctx.stroke();
+    }
+    text('细胞外', 160, 28, '#9fb2d4', 12);
+    text('细胞内', 160, 178, '#9fb2d4', 12);
+    // 通道蛋白
+    const cx = 160;
+    fctx.strokeStyle = '#b388ff'; fctx.fillStyle = 'rgba(124,77,255,.25)';
+    fctx.lineWidth = 2;
+    capsule(cx, 105, 22, 70, 10, 'rgba(124,77,255,.25)', '#b388ff');
+    // 小分子经通道通过
+    const ph = p * 2;
+    const y = 40 + ((ph % 1) * 130);
+    circle(cx, y, 4.5, '#ffd54f');
+    if (p > 0.5) {
+      const y2 = 40 + (((p - 0.5) * 2 % 1) * 130);
+      circle(cx - 2, y2, 4.5, '#4dd0e1');
+    }
+    // 大分子被阻挡
+    const bx = 60 + ((p % 1) * 200);
+    circle(bx, 105, 11, 'rgba(255,138,138,.8)', '#ff8a8a');
+    drawArrow(250, 60, 250, 95, '#ff8a8a', 2);
+    text('大分子被阻挡', 258, 48, '#ff8a8a', 10, 'center');
+  },
+
+  nucleus(t) {
+    const p = (t % 7) / 7;
+    // 核膜
+    circle(105, 105, 78, 'rgba(126,87,194,.15)', '#b39ddb', 2);
+    // 核仁
+    circle(80, 80, 22, 'rgba(63,45,107,.6)', '#8e6fd0', 2);
+    // DNA 双螺旋
+    for (let i = 0; i < 2; i++) {
+      wavyLine(30, 130 + i * 10, 180, 10, 0.08, i === 0 ? '#ffd54f' : '#ffb74d', 2, i * 1.2);
+    }
+    // 碱基横档
+    for (let x = 40; x < 175; x += 12) {
+      fctx.strokeStyle = '#fff'; fctx.lineWidth = 1.4;
+      const y1 = 130 + Math.sin((x - 30) * 0.08) * 10;
+      const y2 = 140 + Math.sin((x - 30) * 0.08 + 1.2) * 10;
+      fctx.beginPath(); fctx.moveTo(x, y1); fctx.lineTo(x, y2); fctx.stroke();
+    }
+    // mRNA 经核孔出去（动画）
+    const startX = 150 + p * 90;
+    wavyLine(startX, 60, 300, 7, 0.09, '#4dd0e1', 2.5, p * 6);
+    drawArrow(150, 60, 300, 60, 'rgba(77,208,225,.5)', 1.5, 5);
+    text('DNA', 60, 108, '#ffd54f', 12);
+    text('mRNA', 260, 40, '#4dd0e1', 12);
+    text('转录', 105, 196, '#eaf2ff', 13, 'center', 600);
+  },
+
+  ribosome(t) {
+    const p = (t % 6) / 6;
+    // mRNA 长链
+    fctx.strokeStyle = '#4dd0e1'; fctx.lineWidth = 3; fctx.lineCap = 'round';
+    fctx.beginPath(); fctx.moveTo(20, 60); fctx.lineTo(300, 60); fctx.stroke();
+    for (let x = 30; x < 300; x += 22) { circle(x, 60, 3, '#9be7ef'); }
+    // 核糖体（大小亚基）沿 mRNA 滑动
+    const rx = 40 + p * 240;
+    circle(rx, 50, 16, '#ffb74d', '#fff', 2);
+    circle(rx + 12, 74, 12, '#ff8a65', '#fff', 2);
+    // 生长中的多肽链
+    const n = Math.floor(p * 10);
+    for (let i = 0; i < n; i++) {
+      const yy = 100 + i * 9;
+      const xx = rx + Math.sin(i * 0.9) * 8;
+      circle(xx, yy, 5, ['#ffd54f', '#4dd0e1', '#f06292', '#aed581'][i % 4]);
+    }
+    text('mRNA', 300, 45, '#4dd0e1', 11, 'right');
+    text('核糖体', rx, 30, '#ffb74d', 11);
+    text('多肽链', 40, 196, '#eaf2ff', 11, 'left');
+  },
+
+  er(t) {
+    const p = (t % 6) / 6;
+    // 多层膜结构 + 核糖体点
+    for (let i = 0; i < 3; i++) {
+      wavyLine(20, 120 + i * 22, 300, 6, 0.05, '#4dd0e1', 2, i * 1.1);
+    }
+    for (let i = 0; i < 3; i++) {
+      for (let x = 30; x < 300; x += 18) {
+        circle(x + (i % 2) * 9, 112 + i * 22 + Math.sin(x * 0.05 + i) * 6, 2.5, '#ffb74d');
+      }
+    }
+    // 多肽折叠：从直线折叠成螺旋再成球
+    const fold = Math.min(1, p * 2);
+    if (fold < 0.5) {
+      const k = fold * 2;
+      wavyLine(40, 60, 40 + k * 120, 0 + k * 12, 0.14, '#ff8a65', 2.5);
+    } else {
+      const k = (fold - 0.5) * 2;
+      circle(160, 60, 8 + k * 18, 'rgba(255,138,101,.25)', '#ff8a65', 2.5);
+      wavyLine(40, 60, 130, 12, 0.14, '#ff8a65', 2.5);
+    }
+    drawArrow(40, 60, 40, 95, 'rgba(255,255,255,.4)', 1.5, 5);
+    text('新生多肽', 45, 45, '#ff8a65', 11, 'left');
+    text('折叠成蛋白质', 160, 20, '#eaf2ff', 11);
+    text('粗面内质网', 240, 185, '#4dd0e1', 11, 'right');
+  },
+
+  golgi(t) {
+    const p = (t % 6) / 6;
+    // 一叠扁平囊泡（弧形）
+    for (let i = 0; i < 4; i++) {
+      fctx.strokeStyle = '#f06292'; fctx.lineWidth = 2.5; fctx.lineCap = 'round';
+      fctx.beginPath();
+      fctx.arc(160, 105 + i * 14, 60 + i * 10, Math.PI * 0.15, Math.PI * 0.85, false);
+      fctx.stroke();
+      fctx.beginPath();
+      fctx.arc(160, 105 + i * 14, 60 + i * 10, Math.PI * 1.15, Math.PI * 1.85, false);
+      fctx.stroke();
+    }
+    // 来自内质网的囊泡（左→顺面）
+    const invx = 30 + (p % 1) * 60;
+    circle(invx, 105, 8, '#ff8fab', '#f06292', 1.5);
+    drawArrow(30, 105, 95, 105, '#f06292', 1.5, 5);
+    // 反面出芽囊泡（右→外）
+    if (p > 0.4) {
+      const k = (p - 0.4) / 0.6;
+      const outx = 240 + k * 50;
+      circle(outx, 105 - (k - 0.5) * 20, 7, '#ffd54f', '#f06292', 1.5);
+    }
+    drawArrow(230, 105, 290, 105, '#ffd54f', 1.5, 5);
+    text('顺面（来自内质网）', 60, 190, '#f06292', 10);
+    text('反面（分泌）', 270, 40, '#ffd54f', 11);
+  },
+
+  mitochondria(t) {
+    const p = (t % 6) / 6;
+    // 外膜
+    capsule(160, 110, 240, 90, 45, 'rgba(255,112,67,.15)', '#ff7043');
+    // 内膜嵴
+    for (let i = 0; i < 5; i++) {
+      wavyLine(60 + i * 40, 110, 60 + i * 40 + 24, 28, 0.3, '#bf4a2b', 2);
+    }
+    // 葡萄糖进入
+    const gx = 30 + (p % 1) * 50;
+    circle(gx, 40, 7, '#ffd54f', '#fff', 1.5);
+    drawArrow(30, 40, 90, 95, '#ffd54f', 1.5, 5);
+    // O2 进入
+    const ox = 20 + (p % 1) * 40;
+    circle(ox, 170, 6, '#7ee8fa', '#fff', 1.5);
+    drawArrow(25, 170, 80, 120, '#7ee8fa', 1.5, 5);
+    // ATP 释放
+    const atpn = Math.floor(p * 4);
+    for (let i = 0; i < atpn; i++) {
+      const ax = 250 + i * 14;
+      circle(ax, 90 - i * 6, 9, '#ffd54f', '#ff9800', 1.5);
+      text('ATP', ax, 90 - i * 6, '#7a4d00', 7);
+    }
+    drawArrow(250, 100, 300, 100, '#ffd54f', 2, 6);
+    text('葡萄糖 + O₂', 40, 20, '#ffd54f', 11, 'left');
+    text('能量工厂', 160, 196, '#ff7043', 13, 'center', 600);
+  },
+
+  lysosome(t) {
+    const p = (t % 6) / 6;
+    // 吞噬体（含异物）
+    const px = 70 + Math.min(1, p) * 30;
+    circle(px, 100, 34, 'rgba(174,213,129,.2)', '#aed581', 2);
+    circle(px, 100, 10, '#6d4c41');
+    // 溶酶体（含酶）
+    const lx = 240 - Math.min(1, p) * 30;
+    circle(lx, 100, 34, 'rgba(104,159,56,.5)', '#689f38', 2);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      circle(lx + Math.cos(a) * 16, 100 + Math.sin(a) * 16, 3.5, '#dcedc8');
+    }
+    // 融合后分解
+    if (p > 0.5) {
+      const k = (p - 0.5) / 0.5;
+      circle(155, 100, 30, 'rgba(174,213,129,.4)', '#aed581', 2);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + k * 2;
+        circle(155 + Math.cos(a) * (30 - k * 18), 100 + Math.sin(a) * (30 - k * 18), 4, '#c5e1a5');
+      }
+    }
+    text('吞噬体', px, 145, '#aed581', 10);
+    text('溶酶体（水解酶）', lx, 145, '#689f38', 10);
+    text('融合 → 分解', 160, 40, '#eaf2ff', 12, 'center', 600);
+  },
+
+  centrosome(t) {
+    const p = (t % 6) / 6;
+    // 两个中心粒
+    circle(160, 30, 10, '#ba68c8', '#fff', 2);
+    circle(140, 30, 6, '#8e24aa');
+    // 纺锤丝
+    for (let i = -2; i <= 2; i++) {
+      fctx.strokeStyle = '#d1a3e0'; fctx.lineWidth = 1.5;
+      fctx.beginPath();
+      fctx.moveTo(160, 36);
+      const bx = 160 + i * 40;
+      fctx.lineTo(bx, 150);
+      fctx.stroke();
+    }
+    // 染色体排列在赤道板
+    for (let i = -1; i <= 1; i++) {
+      const x = 160 + i * 36;
+      fctx.strokeStyle = '#ff8a65'; fctx.lineWidth = 3;
+      fctx.beginPath();
+      fctx.moveTo(x - 8, 100); fctx.lineTo(x + 8, 118);
+      fctx.moveTo(x + 8, 100); fctx.lineTo(x - 8, 118);
+      fctx.stroke();
+    }
+    // 染色体被拉向两极
+    const k = Math.min(1, Math.max(0, p - 0.3) / 0.7);
+    [-1, 1].forEach(s => {
+      const x = 160 + s * 36 + s * k * 60;
+      fctx.strokeStyle = '#ff8a65'; fctx.lineWidth = 3;
+      fctx.beginPath();
+      fctx.moveTo(x - 8, 150 - k * 40); fctx.lineTo(x + 8, 168 - k * 40);
+      fctx.moveTo(x + 8, 150 - k * 40); fctx.lineTo(x - 8, 168 - k * 40);
+      fctx.stroke();
+    });
+    text('中心粒', 160, 12, '#ba68c8', 11);
+    text('纺锤丝', 250, 60, '#d1a3e0', 10);
+    text('染色体分离', 160, 196, '#eaf2ff', 12, 'center', 600);
+  },
+
+  vacuole(t) {
+    const p = (t % 6) / 6;
+    // 细胞壁（外框）
+    fctx.strokeStyle = '#8bc34a'; fctx.lineWidth = 3;
+    fctx.strokeRect(20, 20, 280, 170);
+    // 液泡
+    const r = 50 + Math.sin(p * Math.PI * 2) * 4;
+    circle(160, 105, r, 'rgba(144,202,249,.35)', '#90caf9', 2);
+    // 水分子进入
+    for (let i = 0; i < 5; i++) {
+      const yy = 105 + ((p + i * 0.2) % 1) * 40 - 20;
+      circle(60 + i * 12, yy, 4.5, '#7ee8fa');
+    }
+    drawArrow(50, 150, 100, 125, '#7ee8fa', 1.5, 5);
+    // 膨压箭头
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + p * 0.5;
+      const x1 = 160 + Math.cos(a) * r;
+      const y1 = 105 + Math.sin(a) * r;
+      const x2 = 160 + Math.cos(a) * (r + 14);
+      const y2 = 105 + Math.sin(a) * (r + 14);
+      drawArrow(x1, y1, x2, y2, 'rgba(139,195,74,.7)', 1.5, 5);
+    }
+    text('水分进入', 70, 30, '#7ee8fa', 11);
+    text('膨压维持形态', 250, 45, '#8bc34a', 11, 'right');
+  },
+
+  chloroplast(t) {
+    const p = (t % 7) / 7;
+    // 叶绿体外膜
+    capsule(160, 110, 230, 90, 45, 'rgba(102,187,106,.15)', '#66bb6a');
+    // 类囊体堆
+    for (let i = 0; i < 3; i++) {
+      const x = 90 + i * 55;
+      for (let j = 0; j < 3; j++) {
+        fctx.fillStyle = '#2e7d32';
+        fctx.beginPath();
+        fctx.ellipse(x, 95 + j * 14, 18, 5, 0, 0, Math.PI * 2);
+        fctx.fill();
+      }
+    }
+    // 光进来
+    const ly = 20 + (p % 1) * 60;
+    fctx.strokeStyle = '#ffd54f'; fctx.lineWidth = 2;
+    fctx.beginPath(); fctx.moveTo(30, ly); fctx.lineTo(30, ly - 12); fctx.stroke();
+    drawArrow(30, ly, 60, 70, '#ffd54f', 1.5, 5);
+    text('☀ 光', 20, 15, '#ffd54f', 12, 'left');
+    // CO2 + H2O 进入
+    drawArrow(30, 150, 70, 120, '#7ee8fa', 1.5, 5);
+    text('CO₂ + H₂O', 28, 170, '#7ee8fa', 10, 'left');
+    // O2 + 葡萄糖出来
+    const k = Math.min(1, p);
+    const gx = 240 + k * 40;
+    circle(gx, 70, 8, '#ffd54f', '#ff9800', 1.5);
+    text('O₂', 275, 70, '#7ee8fa', 10);
+    drawArrow(240, 110, 300, 110, '#ffd54f', 2, 6);
+    text('葡萄糖', 290, 90, '#ffd54f', 10, 'right');
+    text('光合作用', 160, 196, '#66bb6a', 13, 'center', 600);
+  },
+
+  cellwall(t) {
+    const p = (t % 6) / 6;
+    // 坚硬外壁
+    fctx.strokeStyle = '#8bc34a'; fctx.lineWidth = 4;
+    fctx.strokeRect(30, 40, 260, 130);
+    // 内部细胞膨压
+    const r = 40 + Math.sin(p * Math.PI * 2) * 5;
+    circle(160, 105, r, 'rgba(144,202,249,.3)', '#90caf9', 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const x1 = 160 + Math.cos(a) * r, y1 = 105 + Math.sin(a) * r;
+      drawArrow(x1, y1, x1 + Math.cos(a) * 16, y1 + Math.sin(a) * 16, 'rgba(139,195,74,.6)', 1.5, 5);
+    }
+    // 病原体被阻挡在外
+    const bx = 20 + (p % 1) * 40;
+    circle(bx, 20, 7, '#ff8a8a', '#fff', 1.5);
+    drawArrow(bx, 22, bx, 34, '#ff8a8a', 1.5, 5);
+    text('纤维素', 160, 20, '#8bc34a', 12);
+    text('病原体被阻挡', 250, 185, '#ff8a8a', 10, 'right');
+    text('支撑 · 保护', 160, 180, '#eaf2ff', 12, 'center', 600);
+  }
+};
+
+function drawFlow(t) {
+  fctx.clearRect(0, 0, 320, 210);
+  // 背景
+  const grad = fctx.createLinearGradient(0, 0, 0, 210);
+  grad.addColorStop(0, '#0a1128');
+  grad.addColorStop(1, '#101b3a');
+  fctx.fillStyle = grad;
+  fctx.fillRect(0, 0, 320, 210);
+  const id = selectedId || 'nucleus';
+  const fn = drawers[id] || drawers.nucleus;
+  fn(t);
+}
+
+/* ============================================================
+ * 10. 主循环
+ * ============================================================ */
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  time += dt;
+
+  controls.update();
+  cellGroup.rotation.y += dt * 0.03;
+
+  // 器官浮动与选中脉冲
+  ORGANELLES.forEach(o => {
+    o.groups.forEach(g => {
+      if (!g.visible) return;
+      const bob = o.bobbers.find(b => b.group === g);
+      if (bob) {
+        g.position.y = bob.baseY + Math.sin(time * 0.8 + bob.phase) * 0.18;
+      }
+      if (g.userData.pulseT && g.userData.pulseT > 0) {
+        g.userData.pulseT -= dt;
+        const s = 1 + Math.sin((0.4 - g.userData.pulseT) / 0.4 * Math.PI) * 0.22;
+        g.scale.setScalar(s);
+      } else {
+        g.scale.lerp(_oneVec, 0.12);
+      }
+    });
+  });
+
+  updateBursts(dt);
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+  drawFlow(time);
+}
+
+/* 所有 const 声明已就绪后，再初始化 UI 与默认细胞类型 */
+buildUI();
+applyCellType(currentCellType);
+window.__cellReady = true;
+</script>
+</body>
+</html>
